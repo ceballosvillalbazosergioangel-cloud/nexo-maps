@@ -95,7 +95,8 @@ async function initMap() {
     map = new maplibregl.Map({
       container: "map",
       style: DARK_STYLE,
-      center: [-99.1332, 19.4326], zoom: 11, attributionControl: { compact: true }
+      center: [-99.1332, 19.4326], zoom: 11, minZoom: 3, maxZoom: 19, attributionControl: { compact: true },
+      scrollZoom: true, touchZoomRotate: true, doubleClickZoom: true, dragPan: true, keyboard: true
     });
   } catch {
     mapStatus("Tu navegador no pudo iniciar el mapa. Reintenta o actualiza el navegador.", true);
@@ -133,6 +134,7 @@ async function initMap() {
     toast(`${p.label} fijado en el mapa`);
   });
   map.on("dragstart", () => { following = false; });
+  map.touchZoomRotate.enable(); map.scrollZoom.enable(); map.doubleClickZoom.enable();
 }
 function drawPins() {
   pinMarkers.forEach(m => m.remove()); pinMarkers = [];
@@ -636,6 +638,8 @@ function wire() {
     else map?.easeTo({ bearing: 0 });
   };
   $("#fitBtn").onclick = fitRoute;
+  $("#zoomInBtn").onclick = () => map?.zoomIn({ duration: 300 });
+  $("#zoomOutBtn").onclick = () => map?.zoomOut({ duration: 300 });
   $("#expandBtn").onclick = () => document.body.classList.toggle("immersive");
   document.querySelectorAll("#bottomBar button").forEach(b => b.onclick = () => {
     const n = b.dataset.nav;
