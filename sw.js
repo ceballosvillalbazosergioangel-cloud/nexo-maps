@@ -1,6 +1,6 @@
 // NEXO Maps service worker v2: red primero para no mezclar versiones.
-const CACHE = "nexo-maps-v4";
-const ASSETS = ["./", "index.html", "css/app.css?v=4", "js/app.js?v=4", "js/store.js", "js/transit.js", "js/firebase-config.js", "data/stations.json", "assets/icon.png", "assets/logo.png", "manifest.json", "lib/maplibre-gl.js", "lib/maplibre-gl.css"];
+const CACHE = "nexo-maps-v5";
+const ASSETS = ["./", "index.html", "css/app.css?v=5", "js/app.js?v=5", "js/store.js", "js/transit.js", "js/firebase-config.js", "data/stations.json", "assets/icon.png", "assets/logo.png", "manifest.json", "lib/maplibre-gl.js", "lib/maplibre-gl.css"];
 self.addEventListener("install", e => e.waitUntil(
   caches.open(CACHE)
     .then(c => Promise.allSettled(ASSETS.map(a => c.add(a))))
