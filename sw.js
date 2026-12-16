@@ -1,12 +1,33 @@
-const CACHE = "nexo-maps-v1";
-const ASSETS = ["./", "index.html", "css/app.css", "js/app.js", "js/store.js", "js/transit.js", "js/firebase-config.js", "data/stations.json", "assets/icon.png", "assets/logo.png", "manifest.json"];
-self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())));
-self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+// NEXO Maps service worker v2: red primero para no mezclar versiones.
+const CACHE = "nexo-maps-v2";
+const ASSETS = ["./", "index.html", "css/app.css?v=2", "js/app.js?v=2", "js/store.js", "js/transit.js", "js/firebase-config.js", "data/stations.json", "assets/icon.png", "assets/logo.png", "manifest.json", "lib/maplibre-gl.js", "lib/maplibre-gl.css"];
+self.addEventListener("install", e => e.waitUntil(
+  caches.open(CACHE)
+    .then(c => Promise.allSettled(ASSETS.map(a => c.add(a))))
+    .then(() => self.skipWaiting())
+));
+self.addEventListener("activate", e => e.waitUntil(
+  caches.keys()
+    .then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim())
+));
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
-  e.respondWith(fetch(e.request).then(r => {
-    const copy = r.clone();
-    if (new URL(e.request.url).origin === location.origin) caches.open(CACHE).then(c => c.put(e.request, copy));
-    return r;
-  }).catch(() => caches.match(e.request)));
+  const url = new URL(e.request.url);
+  // Solo mismo origen: CDN, tiles y APIs siempre van a la red.
+  if (url.origin !== location.origin) return;
+  e.respondWith(
+    fetch(e.request, { cache: "no-cache" }).then(r => {
+      if (r.ok) {
+        const copy = r.clone();
+        caches.open(CACHE).then(c => c.put(e.request, copy));
+      }
+      return r;
+    }).catch(async () => {
+      const hit = await caches.match(e.request, { ignoreSearch: true });
+      if (hit) return hit;
+      if (e.request.mode === "navigate") return caches.match("index.html", { ignoreSearch: true });
+      return Response.error();
+    })
+  );
 });

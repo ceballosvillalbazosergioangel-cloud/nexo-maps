@@ -8,12 +8,11 @@
 <meta name="description" content="Calcula rutas en transporte, caminando o en auto con tiempos y precios.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="assets/icon.png">
-<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
-<link href="css/app.css" rel="stylesheet">
+<link href="css/app.css?v=2" rel="stylesheet">
 </head>
 <body>
 <div id="map" aria-label="Mapa"></div>
-<div id="mapFallback" hidden><img src="assets/logo.png" alt=""><p>Cargando mapa…</p></div>
+<div id="mapFallback"><img src="assets/logo.png" alt=""><p id="mapStatus">Cargando mapa…</p><button id="mapRetry" class="btn primary" type="button" hidden>Reintentar</button></div>
 
 <header id="topbar">
   <button id="brandPill" class="glass" type="button"><img src="assets/logo.png" alt="NEXO"><span><b>NEXO</b> Maps</span><small id="routePillText">¿A dónde vas?</small></button>
@@ -122,7 +121,6 @@
   <button data-nav="account" type="button"><span>👤</span>Cuenta</button>
 </nav>
 
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/app.js?v=2"></script>
 </body>
 </html>
