@@ -1,6 +1,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#f4f7ff;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;touch-action:manipulation;overscroll-behavior:none}
-#map{position:fixed;inset:0}
+#map{position:fixed;inset:0;touch-action:none}
+#map .maplibregl-canvas{touch-action:none}
 #mapFallback[hidden]{display:none!important}
 #mapFallback{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;background:#05070d;z-index:1}
 #mapFallback img{width:72px}
