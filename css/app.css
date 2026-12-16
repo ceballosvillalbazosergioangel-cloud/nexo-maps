@@ -83,3 +83,9 @@ body.navigating #topbar,body.navigating #summary,body.navigating #bottomBar,body
 .maplibregl-ctrl-attrib{font-size:10px!important;background:rgba(5,7,13,.65)!important;color:#c8d9f2!important}
 .maplibregl-ctrl-attrib a{color:#c8d9f2!important}
 @media(max-width:420px){#brandPill small{display:none}#summaryMain strong{font-size:26px}#maneuver strong{font-size:21px}}
+#mapFallback p{color:#c8d9f2;text-align:center;padding:0 24px;max-width:420px}
+#mapRetry{min-width:180px}
+.results .result{display:grid;gap:1px;padding:13px 14px;min-height:56px;border-radius:14px}
+.results .result b{font-size:16px}
+.results .rtype{color:#f2c66d;font-size:12.5px;font-weight:700}
+.results .searching{color:#9db8dd;padding:10px 4px;font-size:14px}
