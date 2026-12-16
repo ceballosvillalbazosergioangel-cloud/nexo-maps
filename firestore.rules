@@ -1,0 +1,11 @@
+rules_version = '2';
+// NEXO Maps: cada usuario solo accede a sus propios datos.
+// Si este proyecto se comparte con otro sistema, estas reglas deben
+// fusionarse sin alterar las reglas existentes de ese sistema.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /nexoMapsUsers/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<title>NEXO Maps — rutas, tiempos y precios</title>
+<meta name="description" content="Calcula rutas en transporte, caminando o en auto con tiempos y precios.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="assets/icon.png">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<link href="css/app.css" rel="stylesheet">
+</head>
+<body>
+<div id="map" aria-label="Mapa"></div>
+<div id="mapFallback" hidden><img src="assets/logo.png" alt=""><p>Cargando mapa…</p></div>
+
+<header id="topbar">
+  <button id="brandPill" class="glass" type="button"><img src="assets/logo.png" alt="NEXO"><span><b>NEXO</b> Maps</span><small id="routePillText">¿A dónde vas?</small></button>
+  <div id="modeChips" role="tablist" aria-label="Modo de viaje">
+    <button data-mode="transit" class="chip active" type="button">🚇 Transporte</button>
+    <button data-mode="walking" class="chip" type="button">🚶 Caminando</button>
+    <button data-mode="driving" class="chip" type="button">🚗 Auto</button>
+  </div>
+</header>
+
+<section id="planner" class="glass sheet-card" hidden>
+  <div class="sheet-head"><h2>Tu ruta</h2><button id="closePlanner" class="icon-btn" type="button" aria-label="Cerrar">✕</button></div>
+  <div id="points"></div>
+  <div class="planner-actions">
+    <button id="addStop" type="button" class="btn ghost">＋ Parada</button>
+    <button id="useLocation" type="button" class="btn ghost">◎ Mi ubicación</button>
+    <button id="swapPoints" type="button" class="btn ghost">⇅ Invertir</button>
+  </div>
+  <label class="field">Salir a las <input id="departTime" type="time"></label>
+  <button id="calcBtn" type="button" class="btn primary big">Calcular ruta</button>
+  <p class="hint">Toca el mapa para fijar el punto seleccionado. Los tiempos y precios son estimados.</p>
+</section>
+
+<nav id="mapButtons" aria-label="Controles del mapa">
+  <button id="locateBtn" type="button" title="Mi ubicación y brújula">◎</button>
+  <button id="gyroBtn" type="button" title="Girar mapa con la brújula">🧭</button>
+  <button id="fitBtn" type="button" title="Ver ruta completa">⌖</button>
+  <button id="expandBtn" type="button" title="Solo mapa">⛶</button>
+</nav>
+<div id="toast" role="status" hidden></div>
+
+<section id="summary" class="glass bottom-sheet">
+  <button id="sheetHandle" type="button" aria-label="Expandir resumen"><span></span></button>
+  <div id="summaryMain">
+    <div><strong id="sumTime">—</strong><small id="sumMeta">Busca un destino para empezar</small></div>
+    <div class="sum-price"><strong id="sumPrice">$0</strong><small>estimado</small></div>
+  </div>
+  <button id="startTrip" type="button" class="btn primary big" disabled>▶ Iniciar viaje</button>
+  <div id="steps"></div>
+  <details class="fold"><summary>Guardar y compartir</summary>
+    <div class="row"><button id="saveRoute" class="btn ghost" type="button">Guardar ruta</button><button id="shareRoute" class="btn ghost" type="button">Copiar código</button></div>
+    <label class="field">Código de ruta <input id="shareCode" placeholder="Pega un código"></label>
+    <button id="loadCode" class="btn ghost" type="button">Abrir código</button>
+  </details>
+</section>
+
+<main id="pages">
+  <section class="page glass" data-page="saved" hidden>
+    <h2>Guardados</h2><p class="hint" id="savedHint">Inicia sesión para guardar tus rutas y lugares en tu cuenta.</p>
+    <div id="savedList"></div>
+    <details class="fold"><summary>Agregar lugar favorito</summary>
+      <label class="field">Nombre <input id="favName" placeholder="Casa, trabajo…"></label>
+      <label class="field">Buscar lugar <input id="favSearch" placeholder="Dirección o lugar"></label>
+      <div id="favResults" class="results"></div>
+    </details>
+  </section>
+  <section class="page glass" data-page="fares" hidden>
+    <h2>Tarifas</h2><p class="hint">Edita los precios que usa el cálculo. Se guardan en tu cuenta.</p>
+    <div id="fareFields"></div>
+    <button id="saveFares" class="btn primary big" type="button">Guardar tarifas</button>
+  </section>
+  <section class="page glass" data-page="account" hidden>
+    <h2>Cuenta</h2>
+    <div id="authBox">
+      <p class="hint">Tu cuenta protege tus rutas, lugares e historial: solo tú puedes verlos.</p>
+      <label class="field">Correo <input id="authEmail" type="email" autocomplete="email"></label>
+      <label class="field">Contraseña <input id="authPass" type="password" autocomplete="current-password"></label>
+      <div class="row"><button id="loginBtn" class="btn primary" type="button">Entrar</button><button id="registerBtn" class="btn ghost" type="button">Crear cuenta</button></div>
+      <button id="resetBtn" class="btn link" type="button">Olvidé mi contraseña</button>
+      <p id="authMsg" class="hint"></p>
+    </div>
+    <div id="userBox" hidden>
+      <p>Conectado como <b id="userEmail"></b></p>
+      <button id="logoutBtn" class="btn ghost" type="button">Cerrar sesión</button>
+      <details class="fold"><summary>Historial reciente</summary><div id="historyList"></div></details>
+    </div>
+    <details class="fold"><summary>Acerca de NEXO Maps</summary><p class="hint">Rutas con datos abiertos de OpenStreetMap y estaciones oficiales CDMX. Tiempos y precios estimados; verifica horarios y tarifas vigentes.</p></details>
+  </section>
+</main>
+
+<section id="navView" hidden>
+  <div id="maneuver" class="glass">
+    <div id="maneuverArrow">↑</div>
+    <div><small id="maneuverDist">—</small><strong id="maneuverText">Iniciando…</strong><small id="maneuverSub"></small></div>
+  </div>
+  <div id="nextManeuver" class="glass" hidden></div>
+  <nav id="navButtons">
+    <button id="navCompass" type="button" title="Norte arriba / giroscopio">🧭</button>
+    <button id="navVoice" type="button" title="Voz">🔇</button>
+    <button id="navRecalc" type="button" title="Recalcular">↻</button>
+  </nav>
+  <div id="speedo"><strong id="speedVal">0</strong><small>km/h</small></div>
+  <div id="navBar" class="glass">
+    <button id="exitNav" type="button" aria-label="Salir">✕</button>
+    <div><strong id="navTime">—</strong><small id="navMeta">—</small></div>
+    <button id="navCenter" type="button" aria-label="Centrar">◎</button>
+  </div>
+  <div id="arrival" class="glass" hidden><h2>🎉 Llegaste</h2><p id="arrivalMeta"></p><button id="finishTrip" class="btn primary big" type="button">Terminar</button></div>
+</section>
+
+<nav id="bottomBar" aria-label="Secciones">
+  <button data-nav="map" class="active" type="button"><span>🗺️</span>Mapa</button>
+  <button data-nav="trip" type="button"><span>▶️</span>Viaje</button>
+  <button data-nav="saved" type="button"><span>⭐</span>Guardados</button>
+  <button data-nav="fares" type="button"><span>💲</span>Tarifas</button>
+  <button data-nav="account" type="button"><span>👤</span>Cuenta</button>
+</nav>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
