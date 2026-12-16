@@ -34,7 +34,7 @@ let selectedPoint = 1;
 let route = null; // {steps:[{ico,text,sub,seconds,meters,cost,coords:[[lon,lat]..],maneuver}],seconds,meters,cost}
 let fares = { metro: 5, metrobus: 6, mexibus: 9, combi: 12, gasolinaKm: 2.2 };
 let me = null, heading = null, gyro = false, following = false, voiceOn = false;
-let nav = null;
+let nav = null, rerouting = false, lastReroute = 0;
 
 // ---------- Mapa ----------
 // MapLibre con respaldo de CDN: si un CDN falla o tarda, prueba el siguiente.
@@ -161,6 +161,22 @@ function drawRoute() {
     type: "Feature", properties: { color: s.color || "#0B6BFF" },
     geometry: { type: "LineString", coordinates: s.coords }
   }));
+  map.getSource("route").setData({ type: "FeatureCollection", features });
+}
+
+function drawRemaining(near) {
+  if (!map?.getSource("route") || !nav) return;
+  const features = [];
+  nav.steps.forEach((s, si) => {
+    if (si < nav.idx || !s.coords?.length) return;
+    let coords = s.coords;
+    if (si === nav.idx && near && near.si === si) {
+      coords = coords.slice(Math.max(0, near.ci));
+      if (me) coords = [[me.lon, me.lat], ...coords];
+    }
+    if (coords.length > 1) features.push({ type: "Feature", properties: { color: s.color || "#0B6BFF" },
+      geometry: { type: "LineString", coordinates: coords } });
+  });
   map.getSource("route").setData({ type: "FeatureCollection", features });
 }
 function fitRoute() {
@@ -376,7 +392,7 @@ async function legRoute(a, b) {
   steps.push(lastWalk); meters += lastWalk.meters;
   return { steps, seconds: steps.reduce((x, s) => x + s.seconds, 0), meters, cost };
 }
-async function calculate() {
+async function calculate(opts = {}) {
   if (points.some(p => p.lat == null)) { toast("Elige origen, paradas y destino primero."); openPlanner(true); return; }
   $("#calcBtn").textContent = "Calculando…"; $("#calcBtn").disabled = true;
   try {
@@ -391,9 +407,8 @@ async function calculate() {
       }
     }
     route = { steps, seconds, meters, cost, mode, points: structuredClone(points) };
-    renderSummary(); drawRoute(); drawPins(); fitRoute(); openPlanner(false);
-    $("#summary").classList.add("open");
-    saveHistory();
+    renderSummary(); drawRoute(); drawPins();
+    if (!opts.keepNav) { fitRoute(); openPlanner(false); $("#summary").classList.add("open"); saveHistory(); }
   } catch (e) { toast(e.message || "No se pudo calcular la ruta."); }
   $("#calcBtn").textContent = "Calcular ruta"; $("#calcBtn").disabled = false;
 }
@@ -508,6 +523,17 @@ function nearestOnRoute() {
   });
   return best;
 }
+
+async function rerouteFromMe() {
+  if (!nav || !me || rerouting || Date.now() - lastReroute < 20000) return;
+  rerouting = true; lastReroute = Date.now();
+  toast("Recalculando ruta desde donde vas…"); speak("Recalculando ruta.");
+  points[0] = { label: "Origen", name: "Mi ubicación", lat: me.lat, lon: me.lon };
+  try {
+    await calculate({ keepNav: true });
+    if (nav) { nav.steps = flattenNavSteps(); nav.idx = 0; nav.announced = -1; updateNav(true); }
+  } finally { rerouting = false; }
+}
 function updateNav(force = false) {
   if (!nav) return;
   const near = nearestOnRoute();
@@ -530,6 +556,8 @@ function updateNav(force = false) {
   const arr = new Date(Date.now() + remainSec * 1000);
   const remainCost = nav.steps.slice(nav.idx).reduce((a, s) => a + (s.cost || 0), 0);
   $("#navMeta").textContent = `${fmtKm(remainM)} · llegada ${fmtTime(arr)}${remainCost ? ` · $${remainCost} por pagar` : ""}`;
+  drawRemaining(near);
+  if (near && near.d > 90 && !nav.arrived) rerouteFromMe();
   if (nav.announced !== nav.idx) { nav.announced = nav.idx; if (!force) speak(step.text); }
   if (remainM < 40 && nav.idx >= nav.steps.length - 1) arrive();
 }
@@ -541,7 +569,7 @@ function arrive() {
   speak("Llegaste a tu destino.");
 }
 function exitNav() {
-  nav = null; gyro = false; following = false;
+  nav = null; drawRoute(); gyro = false; following = false;
   document.body.classList.remove("navigating");
   $("#navView").hidden = true;
   $("#gyroBtn").classList.remove("on");
