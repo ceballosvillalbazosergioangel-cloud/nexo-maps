@@ -37,26 +37,93 @@ let me = null, heading = null, gyro = false, following = false, voiceOn = false;
 let nav = null;
 
 // ---------- Mapa ----------
-let map = null, meMarker = null, pinMarkers = [];
-function initMap() {
-  if (!window.maplibregl) { $("#mapFallback").hidden = false; return; }
-  map = new maplibregl.Map({
-    container: "map",
-    style: {
-      version: 8,
-      sources: { osm: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256, attribution: "© OpenStreetMap contributors" } },
-      layers: [
-        { id: "bg", type: "background", paint: { "background-color": "#0a0f1a" } },
-        { id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.55, "raster-brightness-max": 0.72, "raster-contrast": 0.08 } }
-      ]
-    },
-    center: [-99.1332, 19.4326], zoom: 11, attributionControl: { compact: true }
+// MapLibre con respaldo de CDN: si un CDN falla o tarda, prueba el siguiente.
+const MAPLIBRE_CDNS = [
+  "lib/", // copia propia en el repo: no depende de ningún CDN
+  "https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/",
+  "https://unpkg.com/maplibre-gl@4.7.1/dist/",
+  "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/"
+];
+function loadScript(src, timeout = 9000) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    const t = setTimeout(() => { el.remove(); reject(new Error("timeout")); }, timeout);
+    el.src = src; el.async = true;
+    el.onload = () => { clearTimeout(t); resolve(); };
+    el.onerror = () => { clearTimeout(t); el.remove(); reject(new Error("load")); };
+    document.head.appendChild(el);
   });
+}
+async function loadMapLibre() {
+  if (window.maplibregl) return true;
+  for (const base of MAPLIBRE_CDNS) {
+    try {
+      const css = document.createElement("link");
+      css.rel = "stylesheet"; css.href = base + "maplibre-gl.css";
+      document.head.appendChild(css);
+      await loadScript(base + "maplibre-gl.js");
+      if (window.maplibregl) return true;
+    } catch { /* prueba el siguiente CDN */ }
+  }
+  return false;
+}
+let map = null, meMarker = null, pinMarkers = [], mapReady = false, tileErrors = 0, tilesFellBack = false;
+// OpenFreeMap oscuro: vectorial, gratis y sin llave (CARTO ahora exige API key).
+const DARK_STYLE = "https://tiles.openfreemap.org/styles/dark";
+const OSM_STYLE = {
+  version: 8,
+  sources: { base: { type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' } },
+  layers: [
+    { id: "bg", type: "background", paint: { "background-color": "#0a0f1a" } },
+    { id: "base", type: "raster", source: "base", paint: { "raster-saturation": -0.55, "raster-brightness-max": 0.72 } }
+  ]
+};
+function mapStatus(msg, retry = false) {
+  const fb = $("#mapFallback");
+  fb.hidden = false;
+  $("#mapStatus").textContent = msg;
+  $("#mapRetry").hidden = !retry;
+}
+async function initMap() {
+  mapStatus("Cargando mapa…");
+  if (!(await loadMapLibre())) {
+    mapStatus("No se pudo cargar el mapa. Revisa tu conexión y reintenta.", true);
+    return;
+  }
+  try {
+    map = new maplibregl.Map({
+      container: "map",
+      style: DARK_STYLE,
+      center: [-99.1332, 19.4326], zoom: 11, attributionControl: { compact: true }
+    });
+  } catch {
+    mapStatus("Tu navegador no pudo iniciar el mapa. Reintenta o actualiza el navegador.", true);
+    return;
+  }
+  const loadTimeout = setTimeout(() => {
+    if (!mapReady) mapStatus("El mapa está tardando. Revisa tu conexión o reintenta.", true);
+  }, 15000);
+  const addRouteLayers = () => {
+    if (!map.getSource("route")) {
+      map.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "route-casing", type: "line", source: "route", paint: { "line-color": "#04122e", "line-width": 9, "line-opacity": .85 }, layout: { "line-cap": "round", "line-join": "round" } });
+      map.addLayer({ id: "route-line", type: "line", source: "route", paint: { "line-color": ["get", "color"], "line-width": 5.5 }, layout: { "line-cap": "round", "line-join": "round" } });
+    }
+    drawRoute(); drawPins();
+    if (me) ensureMeMarker();
+  };
+  map.on("style.load", () => { addRouteLayers(); $("#mapFallback").hidden = true; });
   map.on("load", () => {
-    map.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-    map.addLayer({ id: "route-casing", type: "line", source: "route", paint: { "line-color": "#04122e", "line-width": 9, "line-opacity": .85 }, layout: { "line-cap": "round", "line-join": "round" } });
-    map.addLayer({ id: "route-line", type: "line", source: "route", paint: { "line-color": ["get", "color"], "line-width": 5.5 }, layout: { "line-cap": "round", "line-join": "round" } });
-    drawRoute();
+    mapReady = true; clearTimeout(loadTimeout);
+    $("#mapFallback").hidden = true;
+  });
+  map.on("error", e => {
+    // Si el estilo/tiles principal falla, cambia a raster OSM sin tumbar la app.
+    if (!tilesFellBack && ++tileErrors >= 4) {
+      tilesFellBack = true;
+      try { map.setStyle(OSM_STYLE); } catch { /* sin respaldo */ }
+    }
   });
   map.on("click", e => {
     if (nav) return;
@@ -75,7 +142,15 @@ function drawPins() {
     const el = document.createElement("div");
     el.className = "pin" + (i === points.length - 1 ? " dest" : i ? " stop" : "");
     el.innerHTML = `<span>${i === 0 ? "A" : i === points.length - 1 ? "B" : i}</span>`;
-    pinMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).addTo(map));
+    const marker = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([p.lon, p.lat]).addTo(map);
+    marker.on("dragend", () => {
+      const ll = marker.getLngLat();
+      p.lat = ll.lat; p.lon = ll.lng;
+      if (!/ajustado/.test(p.name)) p.name = (p.name || p.label) + " (ajustado)";
+      renderPoints();
+      toast(`${p.label} ajustado. Recalcula si ya tenías ruta.`);
+    });
+    pinMarkers.push(marker);
   });
 }
 function drawRoute() {
@@ -94,30 +169,103 @@ function fitRoute() {
 }
 
 // ---------- Buscador ----------
-async function searchPlaces(q) {
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=mx&viewbox=-99.4,19.65,-98.85,19.0&bounded=0&q=${encodeURIComponent(q)}`;
-  const r = await fetch(url, { headers: { "Accept-Language": "es" } });
-  return (await r.json()).map(x => ({ name: x.display_name.split(",").slice(0, 2).join(","), sub: x.display_name, lat: +x.lat, lon: +x.lon }));
+// Photon + Nominatim + estaciones locales, con sesgo a tu ubicación / centro del mapa.
+const normQ = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const TYPE_LABELS = { mall: "Centro comercial", cinema: "Cine", supermarket: "Supermercado", restaurant: "Restaurante",
+  cafe: "Café", fast_food: "Comida rápida", hospital: "Hospital", school: "Escuela", university: "Universidad",
+  park: "Parque", station: "Estación", train_station: "Estación", bus_station: "Terminal", residential: "Calle",
+  neighbourhood: "Colonia", suburb: "Colonia", city: "Ciudad", town: "Localidad", house: "Dirección",
+  building: "Edificio", shop: "Tienda", pharmacy: "Farmacia", bank: "Banco", fuel: "Gasolinera", parking: "Estacionamiento" };
+function searchBias() {
+  if (me) return me;
+  if (map) { const c = map.getCenter(); return { lat: c.lat, lon: c.lng }; }
+  return { lat: 19.4326, lon: -99.1332 };
+}
+function parseCoords(q) {
+  const m = q.trim().match(/^(-?\d{1,2}(?:\.\d+)?)[,\s]+(-?\d{1,3}(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = +m[1], lon = +m[2];
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return [{ name: `Coordenadas ${lat.toFixed(5)}, ${lon.toFixed(5)}`, sub: "Punto exacto pegado", type: "Coordenadas", lat, lon, score: 100 }];
+}
+async function stationResults(q) {
+  try {
+    const stations = await loadTransit();
+    const nq = normQ(q).replace(/^(metro|metrobus|estacion)\s+/, "");
+    if (nq.length < 3) return [];
+    return stations
+      .filter(st => normQ(st.n).includes(nq))
+      .slice(0, 6)
+      .map(st => ({ name: `${st.s} ${st.n}`, sub: `Línea ${st.l} · estación`, type: "Estación",
+        lat: st.lat, lon: st.lon, score: normQ(st.n) === nq ? 95 : 80 }));
+  } catch { return []; }
+}
+async function photonResults(q, bias, signal) {
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lat=${bias.lat}&lon=${bias.lon}`;
+  const d = await (await fetch(url, { signal })).json();
+  return (d.features || []).map(f => {
+    const p = f.properties, [lon, lat] = f.geometry.coordinates;
+    const street = [p.street, p.housenumber].filter(Boolean).join(" ");
+    const area = [p.district, p.city, p.state, p.postcode].filter(Boolean).join(", ");
+    return { name: p.name || street || area, sub: [street, area].filter(Boolean).join(" · "),
+      type: TYPE_LABELS[p.osm_value] || TYPE_LABELS[p.type] || "Lugar", lat, lon, score: 60 };
+  }).filter(r => r.name && r.lat > 18.8 && r.lat < 20.2 && r.lon > -99.6 && r.lon < -98.6);
+}
+async function nominatimResults(q, bias, signal) {
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=mx&addressdetails=1&viewbox=${bias.lon - .35},${bias.lat + .25},${bias.lon + .35},${bias.lat - .25}&bounded=0&q=${encodeURIComponent(q)}`;
+  const d = await (await fetch(url, { signal, headers: { "Accept-Language": "es" } })).json();
+  return d.map(x => {
+    const a = x.address || {};
+    const street = [a.road, a.house_number].filter(Boolean).join(" ");
+    return { name: x.name || street || x.display_name.split(",")[0],
+      sub: x.display_name, type: TYPE_LABELS[x.type] || TYPE_LABELS[x.class] || "Lugar",
+      lat: +x.lat, lon: +x.lon, score: 55 + (+x.importance || 0) * 20 };
+  });
+}
+async function searchPlaces(q, signal) {
+  const coords = parseCoords(q);
+  if (coords) return coords;
+  const bias = searchBias();
+  const settled = await Promise.allSettled([
+    stationResults(q), photonResults(q, bias, signal), nominatimResults(q, bias, signal)
+  ]);
+  const all = settled.flatMap(r => r.status === "fulfilled" ? r.value : []);
+  const seen = new Set(), out = [];
+  for (const r of all) {
+    const key = normQ(r.name) + "|" + r.lat.toFixed(3) + "|" + r.lon.toFixed(3);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    r.dist = hav(bias, r);
+    out.push(r);
+  }
+  // Relevancia primero; a igualdad, lo más cercano.
+  out.sort((a, b) => (b.score - Math.min(30, b.dist / 2000)) - (a.score - Math.min(30, a.dist / 2000)));
+  return out.slice(0, 8);
 }
 function wireSearch(input, resultsEl, onPick) {
-  let timer;
+  let timer, ctrl;
   input.addEventListener("input", () => {
-    clearTimeout(timer);
+    clearTimeout(timer); ctrl?.abort();
     const q = input.value.trim();
     if (q.length < 3) { resultsEl.innerHTML = ""; return; }
+    resultsEl.innerHTML = `<div class="searching">Buscando…</div>`;
     timer = setTimeout(async () => {
+      ctrl = new AbortController();
       try {
-        const res = await searchPlaces(q);
+        const res = await searchPlaces(q, ctrl.signal);
         resultsEl.innerHTML = "";
         res.forEach(r => {
-          const b = document.createElement("button"); b.type = "button";
-          b.innerHTML = `${r.name}<small>${r.sub}</small>`;
+          const b = document.createElement("button"); b.type = "button"; b.className = "result";
+          const dist = r.dist != null ? ` · a ${fmtKm(r.dist)}` : "";
+          b.innerHTML = `<b>${r.name}</b><span class="rtype">${r.type || "Lugar"}${dist}</span><small>${r.sub || ""}</small>`;
           b.onclick = () => { onPick(r); resultsEl.innerHTML = ""; };
           resultsEl.appendChild(b);
         });
-        if (!res.length) resultsEl.innerHTML = `<button type="button">Sin resultados, prueba con otra búsqueda</button>`;
-      } catch { toast("No se pudo buscar. Revisa tu conexión."); }
-    }, 450);
+        if (!res.length) resultsEl.innerHTML = `<div class="searching">Sin resultados. Prueba con colonia, código postal o pega coordenadas.</div>`;
+      } catch (e) {
+        if (e.name !== "AbortError") resultsEl.innerHTML = `<div class="searching">No se pudo buscar. Revisa tu conexión.</div>`;
+      }
+    }, 250);
   });
 }
 
@@ -135,6 +283,7 @@ function renderPoints() {
     input.addEventListener("focus", () => selectedPoint = i);
     wireSearch(input, row.querySelector(".results"), r => {
       Object.assign(p, r); input.value = r.name; drawPins();
+      if (map) map.flyTo({ center: [r.lon, r.lat], zoom: Math.max(map.getZoom(), 16) });
       $("#routePillText").textContent = points.map(x => x.name || x.label).join(" → ");
     });
     row.querySelector("[data-wait]")?.addEventListener("change", e => p.wait = Math.max(0, +e.target.value || 0));
@@ -463,6 +612,7 @@ function syncModeChips() {
 
 // ---------- Eventos ----------
 function wire() {
+  $("#mapRetry").onclick = () => { if (map) { map.remove(); map = null; mapReady = false; } initMap(); };
   $("#brandPill").onclick = () => openPlanner($("#planner").hidden);
   $("#closePlanner").onclick = () => openPlanner(false);
   document.querySelectorAll("#modeChips .chip").forEach(c => c.onclick = () => { mode = c.dataset.mode; syncModeChips(); if (route) calculate(); });
@@ -561,5 +711,14 @@ function wire() {
   initMap(); renderPoints(); wire(); syncModeChips();
   fares = { ...fares, ...(await store.getData("fares", {})) };
   await store.init(async () => { renderAccount(); fares = { ...fares, ...(await store.getData("fares", {})) }; });
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+      .then(reg => reg.update()).catch(() => {});
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!reloaded && sessionStorage.getItem("nm-sw-v2")) return;
+      sessionStorage.setItem("nm-sw-v2", "1");
+      if (!reloaded) { reloaded = true; location.reload(); }
+    });
+  }
 })();
